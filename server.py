@@ -19,8 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-LEDGER = os.path.join(BASE, '炉号台账.json')
-BACKUP = os.path.join(BASE, '炉号台账.backup.json')
+LEDGER_DIR = BASE
+LEDGER = os.path.join(LEDGER_DIR, '炉号台账.json')
+BACKUP = os.path.join(LEDGER_DIR, '炉号台账.backup.json')
+LOCK_DIR = os.path.join(LEDGER_DIR, '炉号台账.lock')
+SHARE_CFG = os.path.join(BASE, '共享台账.txt')
 INDEX = os.path.join(BASE, 'index.html')
 APP_ID = 'heatno-generator'
 
@@ -55,8 +58,63 @@ BUILTIN = [
 SEG_LEN = {'ymd': 6, 'ym': 4, 'seq2': 2, 'digit': 1, 'alpha': 1}
 LIT_ALLOWED = set(string.ascii_letters + string.digits + '-_.')
 
-state_lock = threading.Lock()
-state = {'custom': [], 'used': []}
+
+def resolve_ledger_dir():
+    if not os.path.exists(SHARE_CFG):
+        return BASE
+    try:
+        with open(SHARE_CFG, 'r', encoding='utf-8-sig') as f:
+            p = f.readline().strip().strip('"').strip("'")
+    except Exception as e:
+        raise RuntimeError('共享台账配置文件读取失败（%s）：%s' % (SHARE_CFG, e))
+    if not p:
+        raise RuntimeError('共享台账配置文件为空：%s\n请写入共享文件夹路径后重试。' % SHARE_CFG)
+    p = os.path.expanduser(p)
+    if not os.path.isabs(p):
+        p = os.path.join(BASE, p)
+    p = os.path.normpath(p)
+    if not os.path.isdir(p):
+        raise RuntimeError('共享台账目录不存在或无法访问：%s\n请检查共享盘是否已连接，或修改 共享台账.txt 中的路径。' % p)
+    return p
+
+
+class ledger_lock(object):
+    """跨电脑互斥：在台账目录下用 mkdir 建锁（共享盘上原子操作），超过 stale 秒视为残留锁。"""
+
+    def __init__(self, timeout=15.0, stale=60.0):
+        self.timeout = timeout
+        self.stale = stale
+
+    def __enter__(self):
+        start = time.time()
+        while True:
+            try:
+                os.mkdir(LOCK_DIR)
+                return self
+            except FileExistsError:
+                stale_ok = False
+                try:
+                    stale_ok = time.time() - os.path.getmtime(LOCK_DIR) > self.stale
+                except OSError:
+                    pass
+                if stale_ok:
+                    try:
+                        os.rmdir(LOCK_DIR)
+                        continue
+                    except OSError:
+                        pass
+                if time.time() - start > self.timeout:
+                    raise RuntimeError('台账正被其他电脑占用，请稍后重试')
+                time.sleep(0.05)
+            except OSError as e:
+                raise RuntimeError('无法在台账目录创建锁（%s）：%s' % (LOCK_DIR, e))
+
+    def __exit__(self, *exc):
+        try:
+            os.rmdir(LOCK_DIR)
+        except OSError:
+            pass
+        return False
 
 
 def pad2(n):
@@ -152,10 +210,10 @@ def load_ledger():
     return data
 
 
-def save_ledger():
-    tmp = LEDGER + '.tmp'
+def save_ledger(data):
+    tmp = LEDGER + '.%d.tmp' % os.getpid()
     with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(state, f, ensure_ascii=False, indent=1)
+        json.dump(data, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
     if os.path.exists(LEDGER):
@@ -166,24 +224,24 @@ def save_ledger():
     os.replace(tmp, LEDGER)
 
 
-def all_factories():
-    return BUILTIN + state['custom']
+def all_factories(data):
+    return BUILTIN + data['custom']
 
 
-def find_factory(fid):
-    for f in all_factories():
+def find_factory(data, fid):
+    for f in all_factories(data):
         if f['id'] == fid:
             return f
     return None
 
 
-def do_generate(fid, count, base=None):
-    f = find_factory(fid)
+def do_generate(data, fid, count, base=None):
+    f = find_factory(data, fid)
     if not f:
         return None, '未找到该工厂格式'
     if not isinstance(count, int) or not (1 <= count <= 200):
         return None, '生成数量需为 1–200'
-    used = set(u['no'] for u in state['used'])
+    used = set(u['no'] for u in data['used'])
     base = base or datetime.date.today()
     res = []
     batch = set()
@@ -202,8 +260,7 @@ def do_generate(fid, count, base=None):
         res.append(picked)
     now = datetime.datetime.now().isoformat(timespec='seconds')
     for no, d in res:
-        state['used'].append({'no': no, 'factoryId': f['id'], 'factoryName': f['name'], 'date': d.isoformat(), 'at': now})
-    save_ledger()
+        data['used'].append({'no': no, 'factoryId': f['id'], 'factoryName': f['name'], 'date': d.isoformat(), 'at': now})
     items = [{'no': no, 'date': d.isoformat(), 'factoryName': f['name']} for no, d in res]
     return items, None
 
@@ -263,23 +320,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {'app': APP_ID})
             return
         if path == '/api/state':
-            with state_lock:
-                lo, hi = date_range()
-                self._json(200, {
-                    'today': datetime.date.today().isoformat(),
-                    'range': [lo.isoformat(), hi.isoformat()],
-                    'factories': all_factories(),
-                    'used': state['used'],
-                    'ledgerPath': LEDGER,
-                })
+            try:
+                data = load_ledger()
+            except RuntimeError as e:
+                self._json(500, {'error': str(e)})
+                return
+            lo, hi = date_range()
+            self._json(200, {
+                'today': datetime.date.today().isoformat(),
+                'range': [lo.isoformat(), hi.isoformat()],
+                'factories': all_factories(data),
+                'used': data['used'],
+                'ledgerPath': LEDGER,
+                'shared': LEDGER_DIR != BASE,
+            })
             return
         if path == '/api/export.csv':
-            with state_lock:
-                buf = io.StringIO()
-                w = csv.writer(buf)
-                w.writerow(['炉号', '工厂', '炉号日期', '生成时间'])
-                for u in state['used']:
-                    w.writerow([u['no'], u['factoryName'], u.get('date', ''), u.get('at', '').replace('T', ' ')])
+            try:
+                data = load_ledger()
+            except RuntimeError as e:
+                self._json(500, {'error': str(e)})
+                return
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(['炉号', '工厂', '炉号日期', '生成时间'])
+            for u in data['used']:
+                w.writerow([u['no'], u['factoryName'], u.get('date', ''), u.get('at', '').replace('T', ' ')])
             data = ('\ufeff' + buf.getvalue()).encode('utf-8')
             self._send(200, data, 'text/csv; charset=utf-8', {
                 'Content-Disposition': "attachment; filename*=UTF-8''%E5%B7%B2%E7%94%A8%E7%82%89%E5%8F%B7%E6%B8%85%E5%8D%95.csv"
@@ -294,20 +360,24 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return
         if path == '/api/generate':
-            data = self._read_json()
-            if data is None:
+            req = self._read_json()
+            if req is None:
                 self._json(400, {'error': '请求格式错误'})
                 return
-            with state_lock:
-                try:
-                    items, err = do_generate(data.get('factoryId'), data.get('count'))
-                except Exception as e:
-                    self._json(500, {'error': '生成失败：%s' % e})
-                    return
+            try:
+                with ledger_lock():
+                    data = load_ledger()
+                    items, err = do_generate(data, req.get('factoryId'), req.get('count'))
+                    if items is not None:
+                        save_ledger(data)
+                    used_count = len(data['used'])
+            except Exception as e:
+                self._json(500, {'error': '生成失败：%s' % e})
+                return
             if err:
                 self._json(400, {'error': err})
                 return
-            self._json(200, {'items': items, 'usedCount': len(state['used'])})
+            self._json(200, {'items': items, 'usedCount': used_count})
             return
         if path == '/api/factories':
             data = self._read_json()
@@ -325,21 +395,26 @@ class Handler(BaseHTTPRequestHandler):
             if err:
                 self._json(400, {'error': err})
                 return
-            with state_lock:
-                if len(state['custom']) >= 50:
-                    self._json(400, {'error': '自定义格式已达 50 个上限'})
-                    return
-                for f in all_factories():
-                    if f['name'] == name:
-                        self._json(400, {'error': '已存在同名工厂，请换一个名称'})
+            try:
+                with ledger_lock():
+                    ledger = load_ledger()
+                    if len(ledger['custom']) >= 50:
+                        self._json(400, {'error': '自定义格式已达 50 个上限'})
                         return
-                fid = 'c%d' % int(time.time() * 1000)
-                while find_factory(fid):
-                    fid += 'x'
-                segs = [dict(s) for s in data['segments']]
-                f = {'id': fid, 'name': name, 'segments': segs, 'custom': True}
-                state['custom'].append(f)
-                save_ledger()
+                    for x in all_factories(ledger):
+                        if x['name'] == name:
+                            self._json(400, {'error': '已存在同名工厂，请换一个名称'})
+                            return
+                    fid = 'c%d' % int(time.time() * 1000)
+                    while find_factory(ledger, fid):
+                        fid += 'x'
+                    segs = [dict(s) for s in data['segments']]
+                    f = {'id': fid, 'name': name, 'segments': segs, 'custom': True}
+                    ledger['custom'].append(f)
+                    save_ledger(ledger)
+            except Exception as e:
+                self._json(500, {'error': '保存失败：%s' % e})
+                return
             self._json(200, {'factory': f})
             return
         self._json(404, {'error': 'not found'})
@@ -348,13 +423,18 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?', 1)[0]
         if path.startswith('/api/factories/'):
             fid = path[len('/api/factories/'):]
-            with state_lock:
-                f = next((x for x in state['custom'] if x['id'] == fid), None)
-                if not f:
-                    self._json(404, {'error': '只能删除自定义格式'})
-                    return
-                state['custom'] = [x for x in state['custom'] if x['id'] != fid]
-                save_ledger()
+            try:
+                with ledger_lock():
+                    ledger = load_ledger()
+                    f = next((x for x in ledger['custom'] if x['id'] == fid), None)
+                    if not f:
+                        self._json(404, {'error': '只能删除自定义格式'})
+                        return
+                    ledger['custom'] = [x for x in ledger['custom'] if x['id'] != fid]
+                    save_ledger(ledger)
+            except Exception as e:
+                self._json(500, {'error': '删除失败：%s' % e})
+                return
             self._json(200, {'ok': True})
             return
         self._json(404, {'error': 'not found'})
@@ -383,11 +463,26 @@ def existing_app_port(port):
 
 
 def main():
-    global state
+    global LEDGER_DIR, LEDGER, BACKUP, LOCK_DIR
     try:
-        state = load_ledger()
+        LEDGER_DIR = resolve_ledger_dir()
+        LEDGER = os.path.join(LEDGER_DIR, '炉号台账.json')
+        BACKUP = os.path.join(LEDGER_DIR, '炉号台账.backup.json')
+        LOCK_DIR = os.path.join(LEDGER_DIR, '炉号台账.lock')
+        load_ledger()
+        probe = os.path.join(LEDGER_DIR, '.write_test_%d' % os.getpid())
+        with open(probe, 'w', encoding='utf-8') as f:
+            f.write('')
+        os.remove(probe)
     except RuntimeError as e:
         sys.stderr.write(str(e) + '\n')
+        try:
+            input('按回车键退出...')
+        except Exception:
+            pass
+        sys.exit(1)
+    except OSError as e:
+        sys.stderr.write('台账目录不可写（%s）：%s\n请检查共享文件夹权限或是否已连接。\n' % (LEDGER_DIR, e))
         try:
             input('按回车键退出...')
         except Exception:
@@ -416,6 +511,8 @@ def main():
     print('=' * 56)
     print('  炉号生成器已启动：%s' % url)
     print('  台账文件：%s' % LEDGER)
+    if LEDGER_DIR != BASE:
+        print('  共享台账：已启用（多台电脑共用该文件，已用炉号不会重复）')
     print('  使用期间请保持本窗口打开；关闭本窗口即退出程序。')
     print('=' * 56)
     if open_browser:

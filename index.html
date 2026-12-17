@@ -338,7 +338,9 @@
       <div class="chips" id="usedList"></div>
       <div class="ledger-note">
         这些炉号已划掉，<b>永远不会再生成</b>。台账保存在 <code>炉号台账.json</code>（每次生成即时写入并自动留一份 .backup 备份），
-        换浏览器、清缓存、重开电脑都不受影响；换电脑使用时把整个“炉号生成器”文件夹一起拷走即可。使用期间请保持启动时弹出的黑色窗口开着，关掉它即退出程序。
+        换浏览器、清缓存、重开电脑都不受影响。<br>
+        <b>两个人 / 两台电脑共用：</b>把整个“炉号生成器”文件夹放到共享盘、两台电脑都从共享盘启动（或在文件夹里新建 <code>共享台账.txt</code>，第一行写共享文件夹路径），
+        两台电脑就共用同一份台账；每次生成前都会加锁重读，谁用过的炉号另一台都不会再生成，本页每 3 秒自动刷新对方的结果。
       </div>
     </section>
   </div>
@@ -908,6 +910,24 @@ $('quitBtn').addEventListener('click', function () {
     b.classList.add('show');
   }).catch(function (e) { toast(e.message); });
 });
+
+function refreshState() {
+  if (window.location.protocol === 'file:' || !S.today) return;
+  api('GET', '/api/state').then(function (st) {
+    const sig = st.used.length + '|' + JSON.stringify(st.factories);
+    const prev = S.used.length + '|' + JSON.stringify(S.factories);
+    S = st;
+    if (sig !== prev) {
+      renderFactories();
+      renderRuleLine();
+      renderDateHint();
+      renderUsed();
+      renderFormats();
+    }
+  }).catch(function () {});
+}
+setInterval(refreshState, 3000);
+window.addEventListener('focus', refreshState);
 
 resetMarksFromSample();
 renderBuilder();
