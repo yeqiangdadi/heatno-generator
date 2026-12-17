@@ -1,0 +1,6 @@
+__.pycache__/
+*.pyc
+.DS_Store
+炉号台账.json
+炉号台账.backup.json
+炉号台账.json.tmp

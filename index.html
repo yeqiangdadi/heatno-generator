@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>炉号自动生成器</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --ink: #1f2430;
+    --muted: #6b7280;
+    --line: #e3e6ec;
+    --accent: #5b3fa3;
+    --accent-2: #f08a24;
+    --grey-bg: #eceef1;
+    --grey-ink: #9aa1ab;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  }
+  header {
+    background: linear-gradient(120deg, #3c2a72, #5b3fa3 55%, #7a5bc7);
+    color: #fff;
+    padding: 22px 28px 20px;
+  }
+  header h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: .5px; font-weight: 600; }
+  header p { margin: 0; font-size: 12.5px; opacity: .82; }
+  .banner {
+    display: none;
+    max-width: 1140px;
+    margin: 16px auto 0;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: #fff4f2;
+    border: 1px solid #f3c2ba;
+    color: #9c2a1c;
+    font-size: 13.5px;
+  }
+  .banner.show { display: block; }
+  .guide {
+    display: none;
+    max-width: 640px;
+    margin: 26px auto 10px;
+    background: #fff;
+    border: 1px solid #e3d9c2;
+    border-left: 5px solid var(--accent-2);
+    border-radius: 10px;
+    padding: 20px 24px 18px;
+    box-shadow: 0 2px 8px rgba(20, 24, 40, .06);
+  }
+  .guide h3 { margin: 0 0 10px; font-size: 17px; color: #7a4a06; }
+  .guide ol { margin: 0 0 10px; padding-left: 22px; line-height: 2; font-size: 14px; }
+  .guide b { color: #2c1d63; }
+  .guide .small { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; line-height: 1.8; }
+  main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 20px 20px 40px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  section.panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    box-shadow: 0 1px 2px rgba(20, 24, 40, .04);
+  }
+  section.wide { grid-column: 1 / -1; }
+  .fmt-table td:nth-child(2) { white-space: nowrap; }
+  .two-col { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  @media (max-width: 860px) { .two-col { grid-template-columns: 1fr; } }
+  h2 {
+    margin: 0 0 14px;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .bar { width: 4px; height: 15px; border-radius: 2px; background: var(--accent); display: inline-block; }
+  h2 .sub { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: auto; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 0 0 5px; }
+  select, input[type="text"], input[type="number"] {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #cfd4dd;
+    border-radius: 7px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 14px;
+    outline: none;
+  }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91, 63, 163, .12); }
+  .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .row .grow { flex: 1 1 200px; min-width: 0; }
+  .row .narrow { flex: 0 0 118px; }
+  button {
+    height: 38px;
+    padding: 0 18px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: filter .15s, background .15s;
+  }
+  button:hover { filter: brightness(.96); }
+  button:active { filter: brightness(.92); }
+  button:disabled { opacity: .5; cursor: not-allowed; filter: none; }
+  button.primary { background: var(--accent); color: #fff; }
+  button.accent { background: var(--accent-2); color: #fff; }
+  button.ghost { background: #fff; border-color: #cfd4dd; color: var(--ink); }
+  button.sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .hint b { color: var(--ink); font-weight: 600; }
+  .date-range { color: var(--accent); font-weight: 500; }
+  .rule-line { margin-top: 10px; font-size: 12.5px; color: #4b5563; background: #f8f7fc; border: 1px solid #ebe6f7; border-radius: 7px; padding: 7px 10px; }
+  .rule-line b { color: #3c2a72; font-weight: 600; }
+
+  .result {
+    margin-top: 16px;
+    border: 1px dashed #cdc4e8;
+    background: #faf8ff;
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .result .empty { color: var(--muted); font-size: 13px; }
+  .res-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow: auto; }
+  .res-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #fff;
+    border: 1px solid #e4dff4;
+    border-radius: 7px;
+    padding: 7px 10px;
+  }
+  .res-no {
+    font: 600 17px/1.2 "SF Mono", ui-monospace, Menlo, Consolas, "Courier New", monospace;
+    letter-spacing: 1.2px;
+    color: #2c1d63;
+    flex: 1 1 auto;
+    word-break: break-all;
+  }
+  .res-no.used {
+    color: #7b828e;
+    text-decoration: line-through;
+    text-decoration-color: #d93025;
+    text-decoration-thickness: 2px;
+  }
+  .used-tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: #b3261e;
+    background: #fdecea;
+    border: 1px solid #f5c2bd;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-left: 8px;
+    vertical-align: 2px;
+    text-decoration: none;
+    display: inline-block;
+    letter-spacing: 0;
+  }
+  .res-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+  .history-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .history-head .cnt { color: var(--muted); font-size: 12.5px; }
+  .history-head .spacer { flex: 1 1 auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; max-height: 330px; overflow: auto; }
+  .chip {
+    font: 500 12.5px/1 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .6px;
+    background: var(--grey-bg);
+    color: #5b6270;
+    border: 1px solid #dfe2e7;
+    border-radius: 6px;
+    padding: 7px 9px;
+    text-decoration: line-through;
+    text-decoration-color: #d93025;
+    text-decoration-thickness: 1.5px;
+    cursor: not-allowed;
+    user-select: none;
+  }
+  .empty-history { color: var(--muted); font-size: 13px; padding: 6px 0; }
+  .ledger-note {
+    margin-top: 12px;
+    font-size: 12px;
+    color: #4b5563;
+    background: #f3f8f4;
+    border: 1px solid #d5e8da;
+    border-radius: 7px;
+    padding: 8px 10px;
+    line-height: 1.7;
+  }
+  .ledger-note code { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; background: #e6efe8; border-radius: 4px; padding: 0 4px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  td.rule { color: #374151; line-height: 1.55; }
+  td.ex, th.mono, td.mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3px; white-space: nowrap; }
+  td .del { color: #b3261e; cursor: pointer; text-decoration: underline; font-size: 12px; margin-left: 4px; }
+  tr.custom td:first-child { color: var(--accent-2); font-weight: 600; }
+
+  .builder-grid {
+    display: grid;
+    gap: 6px;
+    margin-top: 12px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .bcell {
+    background: #faf9fd;
+    border: 1px solid #e2dcf0;
+    border-radius: 7px;
+    padding: 6px 5px 5px;
+    text-align: center;
+    min-width: 0;
+  }
+  .bcell.token { background: #f3effc; border-color: #cbbfe8; }
+  .bcell .ch {
+    font: 600 15px/1.3 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .5px;
+    color: #2c1d63;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bcell.token .ch { color: #8b7bb8; text-decoration: line-through; }
+  .bcell select {
+    height: 28px;
+    margin-top: 4px;
+    padding: 0 2px;
+    font-size: 11.5px;
+    border-radius: 5px;
+    border-color: #d9d3e8;
+    width: 100%;
+  }
+  .preview { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .preview b { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: #2c1d63; letter-spacing: 1px; font-size: 14px; margin-right: 10px; }
+  .err { color: #b3261e; font-size: 12.5px; margin-top: 8px; min-height: 0; }
+  .help {
+    margin-top: 12px;
+    background: #f8f9fb;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12px;
+    color: #4b5563;
+    line-height: 1.9;
+  }
+  .help b { color: var(--ink); font-size: 12.5px; }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 34px;
+    transform: translateX(-50%) translateY(20px);
+    background: #1f2430;
+    color: #fff;
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+    z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>炉号自动生成器</h1>
+  <p>按工厂格式规则随机生成炉号 · 日期取编辑日往前 3–12 个月 · 全局去重 · 用过的灰显不再复用</p>
+</header>
+<div class="banner" id="banner"></div>
+<div class="guide" id="guide">
+  <h3>还差一步：先启动程序，再使用本页面</h3>
+  <ol>
+    <li>打开「炉号生成器」文件夹（就是 server.py 所在的那个文件夹）。</li>
+    <li>双击 <b>炉号生成器</b>（彩色小图标 App）；如果没有这个图标，就双击 <b>启动炉号生成器.command</b>。</li>
+    <li>程序会自动在浏览器里打开正确页面（地址以 http://127.0.0.1:8765/ 开头），然后正常使用即可。</li>
+  </ol>
+  <div class="small">
+    不要直接双击 index.html —— 直接打开网页文件时，负责保存台账的本机程序没有启动，所以会显示“无法连接本地服务”。<br>
+    如果已经启动过程序，请稍等 1 秒刷新本页，页面会自动跳转。
+  </div>
+</div>
+
+<main>
+  <div class="col">
+    <section class="panel">
+      <h2><span class="bar"></span>生成炉号</h2>
+      <div class="row">
+        <div class="grow">
+          <label class="f" for="factory">工厂 / 炉号格式</label>
+          <select id="factory"></select>
+        </div>
+        <div class="narrow">
+          <label class="f" for="count">生成数量</label>
+          <input id="count" type="number" min="1" max="200" value="1">
+        </div>
+        <div>
+          <button class="primary" id="genBtn">生成炉号</button>
+        </div>
+      </div>
+      <div class="rule-line" id="ruleLine"></div>
+      <div class="hint" id="dateHint"></div>
+      <div class="result" id="result">
+        <div class="empty">选择工厂后点击“生成炉号”。生成结果立即写入台账并记入已用清单，以后不会再出现。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2><span class="bar"></span>已用炉号<span class="sub" id="usedCount"></span></h2>
+      <div class="history-head">
+        <span class="cnt" id="usedSummary"></span>
+        <span class="spacer"></span>
+        <button class="ghost sm" id="exportBtn">导出 CSV</button>
+        <button class="ghost sm" id="quitBtn" title="停止后台程序">退出程序</button>
+      </div>
+      <div class="chips" id="usedList"></div>
+      <div class="ledger-note">
+        这些炉号已划掉，<b>永远不会再生成</b>。台账保存在 <code>炉号台账.json</code>（每次生成即时写入并自动留一份 .backup 备份），
+        换浏览器、清缓存、重开电脑都不受影响；换电脑使用时把整个“炉号生成器”文件夹一起拷走即可。使用期间请保持启动时弹出的黑色窗口开着，关掉它即退出程序。
+      </div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="panel">
+      <h2><span class="bar"></span>格式类型<span class="sub">已有 10 种工厂格式，用过的不再复用</span></h2>
+      <table class="fmt-table">
+        <thead>
+          <tr><th>编号</th><th>工厂</th><th>规则说明</th><th>示例</th></tr>
+        </thead>
+        <tbody id="fmtBody"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <section class="panel wide">
+    <h2><span class="bar" style="background:var(--accent-2)"></span>新增格式类型<span class="sub">照着真实炉号填一个例子，逐位点选即可，不用记任何符号</span></h2>
+    <div class="two-col">
+      <div>
+        <div class="row">
+          <div class="grow">
+            <label class="f" for="newName">① 工厂名称</label>
+            <input id="newName" type="text" placeholder="例如：沙钢">
+          </div>
+          <div class="grow">
+            <label class="f" for="newSample">② 照抄一个该厂真实的炉号（系统会自动认出日期和流水，认错了可以在下面每个格子里改）</label>
+            <input id="newSample" type="text" class="mono" placeholder="例如：SG26022507" maxlength="24" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="builder-grid" id="builderGrid" style="display:none;"></div>
+    <div class="preview" id="tplPreview"></div>
+    <div class="err" id="tplErr"></div>
+    <div class="row" style="margin-top:6px;justify-content:flex-end;">
+      <button class="accent" id="addBtn">③ 保存为新格式</button>
+    </div>
+    <div class="help">
+      <b>怎么看 / 怎么改</b>：上面每一个小方格 = 炉号里的一位，格子里显示你填的示例字符；方格下面的下拉框选这一位怎么生成。<br>
+      · <b>固定</b>：「固定」——这一位永远是这个字；　
+      · <b>随机数字 / 随机字母</b>：这一位在 0–9 或 A–Z 里随机；<br>
+      · <b>日期·年月日</b>：从这一位起连续 6 位（YYMMDD）；<b>日期·年月</b>：连续 4 位（YYMM）；日期取编辑日前 3–12 个月内的随机一天；<br>
+      · <b>流水 01–10</b>：连续 2 位，取 01–10（就是“最后两位通常不超过 10”的那两位）；<br>
+      · 例子：<b>NY260225AV04</b> → 前 2 位固定「NY」，中间 6 位「日期·年月日」，接着 2 位固定「AV」，最后 2 位「流水 01–10」；<br>
+      · 保存后，新格式会自动出现在“工厂 / 炉号格式”下拉框里，和内置的 10 种一样使用。
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 规则与工具函数 ================= */
+const $ = function (id) { return document.getElementById(id); };
+const TOKEN_SPAN = { ymd: 6, ym: 4, seq2: 2 };
+const TOKEN_LABEL = {
+  ymd: '日期·年月日（占6位）',
+  ym: '日期·年月（占4位）',
+  seq2: '流水 01–10（占2位）'
+};
+let S = { today: '', range: ['', ''], factories: [], used: [] };
+let builder = { chars: [], marks: [] };
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function () { t.classList.remove('show'); }, 1800);
+}
+function copyText(text, okMsg) {
+  const done = function () { toast(okMsg || '已复制'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
+  } else { fallbackCopy(text); done(); }
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (e) { /* ignore */ }
+  document.body.removeChild(ta);
+}
+function api(method, url, body) {
+  const opt = { method: method, headers: {} };
+  if (body !== undefined) {
+    opt.headers['Content-Type'] = 'application/json';
+    opt.body = JSON.stringify(body);
+  }
+  return fetch(url, opt).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) throw new Error(j.error || ('请求失败（' + r.status + '）'));
+      return j;
+    });
+  });
+}
+
+/* ---------- 规则说明 & 随机预览 ---------- */
+function describe(segs) {
+  const parts = [];
+  let i = 0;
+  while (i < segs.length) {
+    const s = segs[i];
+    if (s.t === 'lit') {
+      let v = '';
+      while (i < segs.length && segs[i].t === 'lit') { v += segs[i].v; i++; }
+      parts.push('“' + v + '”');
+    }
+    else if (s.t === 'ymd') { parts.push('年月日(6位)'); i++; }
+    else if (s.t === 'ym') { parts.push('年月(4位)'); i++; }
+    else if (s.t === 'seq2') { parts.push('流水01–10(2位)'); i++; }
+    else if (s.t === 'digit' || s.t === 'alpha') {
+      let n = 0;
+      while (i < segs.length && segs[i].t === s.t) { n++; i++; }
+      parts.push(n + '位随机' + (s.t === 'digit' ? '数字' : '大写字母'));
+    } else { i++; }
+  }
+  return parts.join(' + ');
+}
+function parseD(s) { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+function randDate() {
+  const a = parseD(S.range[0]).getTime(), b = parseD(S.range[1]).getTime();
+  if (!isFinite(a) || !isFinite(b) || b < a) return new Date();
+  return new Date(a + Math.floor(Math.random() * (Math.floor((b - a) / 86400000) + 1)) * 86400000 + 3600000 * 12);
+}
+function clientCandidate(segs, d) {
+  const ymd = pad2(d.getFullYear() % 100) + pad2(d.getMonth() + 1) + pad2(d.getDate());
+  return segs.map(function (s) {
+    if (s.t === 'lit') return s.v;
+    if (s.t === 'ymd') return ymd;
+    if (s.t === 'ym') return ymd.slice(0, 4);
+    if (s.t === 'digit') return String(Math.floor(Math.random() * 10));
+    if (s.t === 'alpha') return String.fromCharCode(65 + Math.floor(Math.random() * 26));
+    if (s.t === 'seq2') return pad2(1 + Math.floor(Math.random() * 10));
+    return '';
+  }).join('');
+}
+function previewOf(segs, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(clientCandidate(segs, randDate()));
+  return out;
+}
+function hasDynamic(segs) {
+  return segs.some(function (s) { return s.t !== 'lit'; });
+}
+
+/* ---------- 示例 → 自动识别字符位 ---------- */
+function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); }
+function isValidYMD(s) {
+  if (!/^\d{6}$/.test(s)) return false;
+  const yy = +s.slice(0, 2), mm = +s.slice(2, 4), dd = +s.slice(4, 6);
+  return mm >= 1 && mm <= 12 && dd >= 1 && dd <= daysInMonth(2000 + yy, mm);
+}
+function isValidYM(s) {
+  if (!/^\d{4}$/.test(s)) return false;
+  const mm = +s.slice(2, 4);
+  return mm >= 1 && mm <= 12;
+}
+function autoMarks(sample) {
+  const chars = sample.split('');
+  const marks = chars.map(function (c) { return { t: 'lit', ch: c }; });
+  let found = false;
+  function digitRuns(re) {
+    const out = [];
+    let m;
+    while ((m = re.exec(sample)) !== null) out.push({ run: m[0], base: m.index });
+    return out;
+  }
+  // 1) 优先找连续 6 位、像年月日的数字
+  const runs6 = digitRuns(/\d{6,}/g);
+  for (let r = 0; r < runs6.length && !found; r++) {
+    const run = runs6[r].run;
+    const base = runs6[r].base;
+    for (let off = 0; off + 6 <= run.length && !found; off++) {
+      if (isValidYMD(run.substr(off, 6))) {
+        const p = base + off;
+        marks[p] = { t: 'ymd', span: 6 };
+        for (let k = 1; k < 6; k++) marks[p + k] = { t: 'cont' };
+        found = true;
+      }
+    }
+  }
+  // 2) 否则找连续 4 位、像年月的数字
+  if (!found) {
+    const runs4 = digitRuns(/\d{4,}/g);
+    for (let r = 0; r < runs4.length && !found; r++) {
+      const run = runs4[r].run;
+      const base = runs4[r].base;
+      for (let off = 0; off + 4 <= run.length && !found; off++) {
+        if (isValidYM(run.substr(off, 4))) {
+          const p = base + off;
+          marks[p] = { t: 'ym', span: 4 };
+          for (let k = 1; k < 4; k++) marks[p + k] = { t: 'cont' };
+          found = true;
+        }
+      }
+    }
+  }
+  // 3) 末两位是 01–10 的数字 → 识别为流水
+  const L = chars.length;
+  if (L >= 2) {
+    const a = marks[L - 2], b = marks[L - 1];
+    if (a.t === 'lit' && b.t === 'lit' && /^\d$/.test(a.ch) && /^\d$/.test(b.ch)) {
+      const v = +(a.ch + b.ch);
+      if (v >= 1 && v <= 10) {
+        marks[L - 2] = { t: 'seq2', span: 2 };
+        marks[L - 1] = { t: 'cont' };
+      }
+    }
+  }
+  return marks;
+}
+
+/* ---------- 字符位编辑 ---------- */
+function segmentsFromBuilder() {
+  const segs = [];
+  for (let i = 0; i < builder.marks.length; i++) {
+    const m = builder.marks[i];
+    if (m.t === 'cont') continue;
+    if (m.t === 'lit') {
+      const last = segs[segs.length - 1];
+      if (last && last.t === 'lit') last.v += m.ch;
+      else segs.push({ t: 'lit', v: m.ch });
+    }
+    else segs.push({ t: m.t });
+  }
+  return segs;
+}
+function resetMarksFromSample() {
+  const raw = $('newSample').value.replace(/\s+/g, '');
+  $('newSample').value = raw;
+  builder.chars = raw.split('');
+  builder.marks = raw ? autoMarks(raw) : [];
+}
+function renderBuilder(clearErr) {
+  const grid = $('builderGrid');
+  grid.innerHTML = '';
+  if (clearErr !== false) $('tplErr').textContent = '';
+  const chars = builder.chars, marks = builder.marks, L = chars.length;
+  if (!L) {
+    grid.style.display = 'none';
+    $('tplPreview').innerHTML = '';
+    return;
+  }
+  grid.style.display = 'grid';
+  const gapPx = 6;
+  const avail = grid.clientWidth || 1000;
+  const cellW = Math.max(50, Math.min(96, Math.floor((avail - gapPx * (L - 1)) / L)));
+  grid.style.gridTemplateColumns = 'repeat(' + L + ', ' + cellW + 'px)';
+  for (let i = 0; i < L; ) {
+    const m = marks[i];
+    if (m.t === 'cont') { i++; continue; }
+    const span = m.span || 1;
+    const samplePart = chars.slice(i, i + span).join('');
+    const cell = document.createElement('div');
+    cell.className = 'bcell' + (span > 1 ? ' token' : '');
+    cell.style.gridColumn = 'span ' + span;
+    const ch = document.createElement('div');
+    ch.className = 'ch';
+    ch.textContent = samplePart;
+    ch.title = '示例字符：' + samplePart;
+    const sel = document.createElement('select');
+    sel.dataset.i = i;
+    function addOpt(v, label, selected) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = label;
+      if (selected) o.selected = true;
+      sel.appendChild(o);
+    }
+    if (span > 1) {
+      addOpt(m.t, TOKEN_LABEL[m.t], true);
+      addOpt('lit', '拆成固定字符');
+    } else {
+      addOpt('lit', '固定「' + chars[i] + '」', m.t === 'lit');
+      addOpt('digit', '随机数字', m.t === 'digit');
+      addOpt('alpha', '随机字母', m.t === 'alpha');
+      addOpt('ymd', '日期·年月日', false);
+      addOpt('ym', '日期·年月', false);
+      addOpt('seq2', '流水 01–10', false);
+    }
+    sel.addEventListener('change', function () {
+      const ok = applyMark(parseInt(sel.dataset.i, 10), sel.value);
+      renderBuilder(ok);
+    });
+    cell.appendChild(ch);
+    cell.appendChild(sel);
+    grid.appendChild(cell);
+    i += span;
+  }
+  renderBuilderPreview();
+}
+function applyMark(i, v) {
+  const chars = builder.chars, marks = builder.marks, L = chars.length;
+  const cur = marks[i];
+  // 先把当前格（若为多格 token）还原成单格
+  if (cur.span) {
+    for (let k = 0; k < cur.span; k++) marks[i + k] = { t: 'lit', ch: chars[i + k] };
+  }
+  if (v === 'lit') {
+    marks[i] = { t: 'lit', ch: chars[i] };
+    return true;
+  }
+  if (TOKEN_SPAN[v]) {
+    const span = TOKEN_SPAN[v];
+    if (i + span > L) {
+      $('tplErr').textContent = '从这一位开始，后面的位数不够放「' + TOKEN_LABEL[v] + '」，请换一个位置或选别的类型。';
+      return false;
+    }
+    for (let k = 1; k < span; k++) {
+      const mk = marks[i + k];
+      if (mk.t === 'cont' || mk.span) {
+        $('tplErr').textContent = '这一位和已有的日期/流水位置重叠了，请先把原来的日期或流水改回固定，再在这里设置。';
+        return false;
+      }
+    }
+    marks[i] = { t: v, span: span };
+    for (let k = 1; k < span; k++) marks[i + k] = { t: 'cont' };
+    return true;
+  }
+  marks[i] = { t: v };
+  return true;
+}
+function renderBuilderPreview() {
+  const segs = segmentsFromBuilder();
+  if (!segs.length) { $('tplPreview').innerHTML = ''; return; }
+  if (!hasDynamic(segs)) {
+    $('tplPreview').innerHTML = '当前所有字符位都是固定的，至少要设一位随机（日期、流水、随机数字或随机字母）。';
+    return;
+  }
+  const ps = previewOf(segs, 3);
+  $('tplPreview').innerHTML = '规则：' + escapeHtml(describe(segs)) + '<br>生成效果预览：' + ps.map(function (x) {
+    return '<b>' + escapeHtml(x) + '</b>';
+  }).join('');
+}
+
+/* ================= 数据加载与渲染 ================= */
+function loadState() {
+  return api('GET', '/api/state').then(function (st) {
+    S = st;
+    renderAll();
+  }).catch(function (e) {
+    const b = $('banner');
+    b.textContent = '无法连接本地服务：请双击“炉号生成器”文件夹里的「启动炉号生成器.command」，启动后再刷新本页。（' + e.message + '）';
+    b.classList.add('show');
+    $('genBtn').disabled = true;
+    $('addBtn').disabled = true;
+  });
+}
+function renderAll() {
+  renderFactories();
+  renderRuleLine();
+  renderDateHint();
+  renderUsed();
+  renderFormats();
+}
+function renderFactories() {
+  const sel = $('factory');
+  const cur = sel.value;
+  sel.innerHTML = '';
+  S.factories.forEach(function (f) {
+    const o = document.createElement('option');
+    o.value = f.id;
+    o.textContent = (f.custom ? '＋ ' : f.id + '  ') + f.name;
+    sel.appendChild(o);
+  });
+  if (cur && S.factories.some(function (f) { return f.id === cur; })) sel.value = cur;
+}
+function currentFactory() {
+  return S.factories.find(function (f) { return f.id === $('factory').value; });
+}
+function renderRuleLine() {
+  const f = currentFactory();
+  if (!f) { $('ruleLine').style.display = 'none'; return; }
+  $('ruleLine').style.display = 'block';
+  const ex = f.sample || previewOf(f.segments, 1)[0];
+  $('ruleLine').innerHTML = '<b>写法：</b>' + escapeHtml(describe(f.segments)) +
+    '　<b>示例：</b>' + escapeHtml(ex) +
+    '　<b>日期范围：</b><span class="date-range">' + S.range[0] + ' ～ ' + S.range[1] + '</span> 内随机';
+}
+function renderDateHint() {
+  $('dateHint').innerHTML = '日期每次生成时都在编辑日往前 3–12 个月内随机取一天（今天是 ' + S.today + '，即 ' + S.range[0] + ' ～ ' + S.range[1] + '）。';
+}
+function renderResult(items) {
+  const box = $('result');
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="empty">选择工厂后点击“生成炉号”。生成结果立即写入台账并记入已用清单，以后不会再出现。</div>';
+    return;
+  }
+  let html = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">' +
+    '<span style="font-size:12.5px;color:var(--muted);">本次生成 ' + items.length + ' 个（已划掉并记入台账，不会再出现）：</span>' +
+    '<span style="flex:1 1 auto;"></span>' +
+    (items.length > 1 ? '<button class="ghost sm" id="copyAllBtn">复制全部</button>' : '') +
+    '</div><div class="res-list">';
+  items.forEach(function (it, idx) {
+    html += '<div class="res-item">' +
+      '<span class="res-no used">' + escapeHtml(it.no) + '<span class="used-tag">已用</span></span>' +
+      '<span class="res-meta">' + escapeHtml(it.factoryName) + ' · ' + it.date + '</span>' +
+      '<button class="ghost sm copyBtn" data-idx="' + idx + '">复制</button>' +
+      '</div>';
+  });
+  html += '</div>';
+  box.innerHTML = html;
+  box.querySelectorAll('.copyBtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const it = items[+b.dataset.idx];
+      copyText(it.no, '已复制 ' + it.no);
+    });
+  });
+  const allBtn = $('copyAllBtn');
+  if (allBtn) allBtn.addEventListener('click', function () {
+    copyText(items.map(function (x) { return x.no; }).join('\n'), '已复制 ' + items.length + ' 个炉号');
+  });
+}
+function renderUsed() {
+  const list = $('usedList');
+  const used = S.used;
+  $('usedCount').textContent = used.length ? '共 ' + used.length + ' 个' : '';
+  if (!used.length) {
+    $('usedSummary').textContent = '';
+    list.innerHTML = '<div class="empty-history">暂无已用炉号。生成过的炉号会灰显在这里，且永远不会再次生成。</div>';
+    return;
+  }
+  const byF = {};
+  used.forEach(function (u) { byF[u.factoryName] = (byF[u.factoryName] || 0) + 1; });
+  $('usedSummary').textContent = Object.keys(byF).map(function (k) { return k + ' ' + byF[k]; }).join(' · ');
+  list.innerHTML = '';
+  used.slice().reverse().forEach(function (u) {
+    const c = document.createElement('span');
+    c.className = 'chip';
+    c.textContent = u.no;
+    c.title = '已使用 · ' + u.factoryName + ' · 炉号日期 ' + u.date + ' · 生成于 ' + String(u.at || '').replace('T', ' ').slice(0, 16);
+    list.appendChild(c);
+  });
+}
+function renderFormats() {
+  const body = $('fmtBody');
+  body.innerHTML = '';
+  S.factories.forEach(function (f) {
+    const tr = document.createElement('tr');
+    if (f.custom) tr.className = 'custom';
+    const ex = f.sample || previewOf(f.segments, 1)[0];
+    tr.innerHTML = '<td>' + (f.custom ? '自定义' : escapeHtml(f.id)) + '</td>' +
+      '<td>' + escapeHtml(f.name) + (f.custom ? ' <span class="del" data-id="' + f.id + '">删除</span>' : '') + '</td>' +
+      '<td class="rule">' + escapeHtml(describe(f.segments)) + '</td>' +
+      '<td class="ex">' + escapeHtml(ex) + '</td>';
+    body.appendChild(tr);
+  });
+  body.querySelectorAll('.del').forEach(function (el) {
+    el.addEventListener('click', function () {
+      const f = S.factories.find(function (x) { return x.id === el.dataset.id; });
+      if (!f) return;
+      if (!confirm('删除自定义格式「' + f.name + '」？已用炉号记录不受影响，仍不会再次出现。')) return;
+      api('DELETE', '/api/factories/' + encodeURIComponent(f.id)).then(function () {
+        toast('已删除格式 ' + f.name);
+        return loadState();
+      }).catch(function (e) { toast(e.message); });
+    });
+  });
+}
+
+/* ================= 事件绑定 ================= */
+$('factory').addEventListener('change', renderRuleLine);
+
+$('genBtn').addEventListener('click', function () {
+  const f = currentFactory();
+  if (!f) return;
+  let n = parseInt($('count').value, 10);
+  if (!(n >= 1)) n = 1;
+  if (n > 200) n = 200;
+  $('count').value = n;
+  const btn = $('genBtn');
+  btn.disabled = true;
+  api('POST', '/api/generate', { factoryId: f.id, count: n }).then(function (res) {
+    renderResult(res.items);
+    return loadState();
+  }).catch(function (e) {
+    toast(e.message);
+  }).then(function () { btn.disabled = false; });
+});
+
+$('exportBtn').addEventListener('click', function () {
+  if (!S.used.length) { toast('暂无已用炉号'); return; }
+  window.location.href = '/api/export.csv';
+});
+
+$('newSample').addEventListener('input', function () {
+  resetMarksFromSample();
+  renderBuilder();
+});
+$('newName').addEventListener('input', function () { $('tplErr').textContent = ''; });
+window.addEventListener('resize', function () { if (builder.chars.length) renderBuilder(false); });
+
+$('addBtn').addEventListener('click', function () {
+  const name = $('newName').value.trim();
+  const sample = $('newSample').value.trim();
+  const errBox = $('tplErr');
+  if (!name) { errBox.textContent = '请先填写工厂名称。'; return; }
+  if (!sample) { errBox.textContent = '请先照抄一个该厂真实炉号作为示例。'; return; }
+  const segs = segmentsFromBuilder();
+  if (!hasDynamic(segs)) { errBox.textContent = '至少要有一位是随机的：把需要随机的格子改成随机数字/字母、日期或流水。'; return; }
+  if (segs.some(function (s) { return s.t === 'cont'; })) { errBox.textContent = '字符位设置有误，请检查日期/流水位置。'; return; }
+  $('addBtn').disabled = true;
+  api('POST', '/api/factories', { name: name, segments: segs }).then(function (res) {
+    toast('已保存新格式：' + res.factory.name);
+    $('newName').value = '';
+    $('newSample').value = '';
+    resetMarksFromSample();
+    renderBuilder();
+    return loadState().then(function () {
+      $('factory').value = res.factory.id;
+      renderRuleLine();
+    });
+  }).catch(function (e) {
+    errBox.textContent = e.message;
+  }).then(function () { $('addBtn').disabled = false; });
+});
+
+function startFromFile() {
+  $('genBtn').disabled = true;
+  $('addBtn').disabled = true;
+  $('guide').style.display = 'block';
+  $('banner').textContent = '没有检测到本机程序在运行：请按下面 3 步启动，页面会自动跳转。';
+  $('banner').classList.add('show');
+  let port = 8765;
+  const MAX_PORT = 8785;
+  (function tryNext() {
+    if (port > MAX_PORT) {
+      $('banner').textContent = '没有检测到本机程序在运行：请按下面 3 步启动。';
+      return;
+    }
+    const p = port++;
+    const cbName = '__hnPing_' + p;
+    let done = false;
+    const sc = document.createElement('script');
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+      if (sc.parentNode) sc.parentNode.removeChild(sc);
+      if (ok) { window.location.replace('http://127.0.0.1:' + p + '/'); return; }
+      tryNext();
+    }
+    window[cbName] = function (d) { finish(d && d.app === 'heatno-generator'); };
+    sc.onerror = function () { finish(false); };
+    sc.src = 'http://127.0.0.1:' + p + '/api/ping?callback=' + cbName + '&t=' + Date.now();
+    document.head.appendChild(sc);
+    setTimeout(function () { finish(false); }, 900);
+  })();
+}
+
+$('quitBtn').addEventListener('click', function () {
+  if (!confirm('确定退出炉号生成器程序？\n退出后本页面无法继续生成；下次使用请重新双击「炉号生成器」图标。')) return;
+  api('POST', '/api/shutdown', {}).then(function () {
+    document.querySelector('main').style.display = 'none';
+    const b = $('banner');
+    b.textContent = '程序已退出，可以关闭本页面了。下次使用请重新双击「炉号生成器」图标。';
+    b.classList.add('show');
+  }).catch(function (e) { toast(e.message); });
+});
+
+resetMarksFromSample();
+renderBuilder();
+if (window.location.protocol === 'file:') {
+  startFromFile();
+} else {
+  loadState();
+}
+</script>
+</body>
+</html>
